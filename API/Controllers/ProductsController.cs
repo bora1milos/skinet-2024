@@ -1,4 +1,5 @@
 using Core.Entities;
+using Core.Interfaces;
 using Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -7,25 +8,20 @@ namespace API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class ProductsController : ControllerBase
+public class ProductsController(IProductRepository productRepository) : ControllerBase
 {
-
-    private readonly StoreContext context;
-    public ProductsController(StoreContext context)
-    {
-        this.context = context;
-    }
+    private readonly IProductRepository m_productRepository = productRepository;
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<Product>>> GetProducts()
+    public async Task<ActionResult<IReadOnlyList<Product>>> GetProducts(string? brand, string? type, string? sort)
     {
-        return await context.Products.ToListAsync();
+        return Ok(await m_productRepository.GetProductsAsync(brand, type, sort));
     }
 
     [HttpGet("{id:int}")] // api/product/id
     public async Task<ActionResult<Product>> GetProduct(int id)
     {
-        var product = await context.Products.FindAsync(id);
+        var product = await m_productRepository.GetProductsByIdAsync(id);
         if (product is null)
         {
             return NotFound();
@@ -37,9 +33,13 @@ public class ProductsController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<Product>> CreateProduct(Product product)
     {
-        context.Products.Add(product);
-        await context.SaveChangesAsync();
-        return product;
+        m_productRepository.AddProduct(product);
+        if (await m_productRepository.SaveChangesAsync())
+        {
+            return CreatedAtAction("GetProduct", new {id = product.Id}, product);
+        }
+
+        return BadRequest("problem creating product");
     }
 
     [HttpPut("{id:int}")] // api/product/id
@@ -50,9 +50,13 @@ public class ProductsController : ControllerBase
             return BadRequest("cannot update this item!");
         }
 
-        context.Entry(product).State = EntityState.Modified;
-        await context.SaveChangesAsync();
-        return NoContent();
+        m_productRepository.UpdateProduct(product);
+        if (await m_productRepository.SaveChangesAsync())
+        {
+            return NoContent();
+        }
+
+        return BadRequest("problem updating product");  
     }
 
     [HttpDelete("{id:int}")] // api/product/id
@@ -63,16 +67,32 @@ public class ProductsController : ControllerBase
             return BadRequest("Cannot update this item!");
         }
 
-        var product = await context.Products.FindAsync(id);
+        var product = await m_productRepository.GetProductsByIdAsync(id);
         if (product is null)
         {
             return NotFound();
         }
 
-        context.Products.Remove(product);
-        await context.SaveChangesAsync();
-        return NoContent();
+        m_productRepository.DeleteProduct(product);
+        if (await m_productRepository.SaveChangesAsync())
+        {
+            return NoContent();
+        }
+
+        return BadRequest("problem deleting product");  
     }
 
-    private bool ProductExist(int id) => context.Products.Any(x => x.Id == id);
+     [HttpGet("brands")]
+    public async Task<ActionResult<IReadOnlyList<string>>> GetBrands()
+    {
+        return Ok(await m_productRepository.GetBrandsAsync());
+    }
+
+    [HttpGet("types")]
+    public async Task<ActionResult<IReadOnlyList<string>>> GetTypes()
+    {
+        return Ok(await m_productRepository.GetTypesAsync());
+    }
+
+    private bool ProductExist(int id) => m_productRepository.ProductExists(id);
 }
